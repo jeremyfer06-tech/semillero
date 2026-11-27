@@ -27,7 +27,7 @@ def siguiente_temporada(texto):
 
 @transaction.atomic
 def cerrar_temporada(temporada, nueva_temporada, pasar_equipos=True):
-    from .models import Campeonato, Equipo, Jugador
+    from .models import Campeonato, Equipo, Jugador, Plantilla
 
     abiertos = list(Campeonato.objects.filter(temporada=temporada, cerrado=False))
     resumen = {'campeonatos_cerrados': 0, 'campeonatos_nuevos': 0,
@@ -44,6 +44,11 @@ def cerrar_temporada(temporada, nueva_temporada, pasar_equipos=True):
         equivalencia[c.id] = nuevo
         if creado:
             resumen['campeonatos_nuevos'] += 1
+
+    # Guardar quién jugó en cada equipo, para que el histórico conserve la plantilla.
+    for equipo in Equipo.objects.filter(campeonato__in=abiertos):
+        for jugador in Jugador.objects.filter(equipo=equipo):
+            Plantilla.objects.get_or_create(jugador=jugador, equipo=equipo)
 
     if pasar_equipos:
         for equipo in Equipo.objects.filter(campeonato__in=abiertos):

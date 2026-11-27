@@ -7,6 +7,13 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@500;600;700&family=Public+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
 <style>
+  .temporadas{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:14px 0 6px;}
+  .temporadas .lbl{color:var(--muted);font-size:12.5px;margin-right:2px;}
+  .chip-temp{display:inline-block;padding:6px 14px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-family:'Public Sans',sans-serif;font-size:13px;font-weight:500;text-decoration:none;}
+  .chip-temp:hover{border-color:var(--grass);color:var(--grass);}
+  .chip-temp:visited{color:var(--ink);}
+  .chip-temp.activo,.chip-temp.activo:visited{background:var(--grass);border-color:var(--grass);color:#fff;}
+  .nota-hist{color:var(--muted);font-size:12.5px;margin:8px 0 0;max-width:62ch;}
   :root{
     --bg:#FAFAF7; --panel:#FFFFFF; --line:#E4E2D8; --ink:#16241B; --muted:#6B7268;
     --maroon:#D94E1F; --maroon-50:#FCEAE2; --grass:#1B7A43; --grass-50:#E9F3EC;
@@ -84,11 +91,13 @@
   <div class="wrap">
     <h1>{{ categoria.nombre }}</h1>
     {% if temporadas_anteriores %}
-    <p style="margin:12px 0 0;font-size:13px;">Temporada:
-      <a href="{% url 'categoria_detalle' categoria.id %}" style="margin-right:10px;{% if not temporada_vista %}font-weight:700;{% endif %}">Actual</a>
-      {% for t in temporadas_anteriores %}<a href="?temporada={{ t }}" style="margin-right:10px;{% if t == temporada_vista %}font-weight:700;{% endif %}">{{ t }}</a>{% endfor %}
-    </p>
+    <div class="temporadas">
+      <span class="lbl">Temporada</span>
+      <a href="{% url 'categoria_detalle' categoria.id %}" class="chip-temp{% if not temporada_vista %} activo{% endif %}">Actual</a>
+      {% for t in temporadas_anteriores %}<a href="?temporada={{ t }}" class="chip-temp{% if t == temporada_vista %} activo{% endif %}">{{ t }}</a>{% endfor %}
+    </div>
     {% endif %}
+    {% if temporada_vista %}<p class="nota-hist">Estás viendo la temporada cerrada {{ temporada_vista }}. Los jugadores que siguen activos ya pasaron al equipo de la temporada actual.</p>{% endif %}
     <p>Toca un equipo para ver su plantilla completa.</p>
   </div>
 </section>

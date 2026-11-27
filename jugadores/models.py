@@ -370,3 +370,17 @@ class Posicion(models.Model):
 
     def __str__(self):
         return f"{self.equipo} — {self.get_fase_display()}"
+
+
+class Plantilla(models.Model):
+    """Historial: a qué equipo perteneció cada jugador en una temporada que ya se cerró."""
+    jugador = models.ForeignKey(Jugador, on_delete=models.CASCADE, related_name="plantillas")
+    equipo = models.ForeignKey(Equipo, on_delete=models.CASCADE, related_name="plantilla_historica")
+
+    class Meta:
+        verbose_name = "Plantilla histórica"
+        verbose_name_plural = "Plantillas históricas"
+        unique_together = ("jugador", "equipo")
+
+    def __str__(self):
+        return f"{self.jugador.nombre} — {self.equipo}"

@@ -8,7 +8,7 @@ from .estadisticas import (
     calcular_bateo, calcular_defensa, calcular_ops_plus, calcular_pitcheo,
     distribucion_zonas, equivalente_mlb_lanzamiento, equivalente_mlb_salida,
 )
-from .models import Campeonato, Categoria, Club, Equipo, EstadisticaJuego, Jugador, Liga, Posicion, Video
+from .models import Campeonato, Categoria, Club, Equipo, EstadisticaJuego, Jugador, Liga, Plantilla, Posicion, Video
 
 
 def robots_txt(request):
@@ -63,6 +63,16 @@ def categorias_lista(request):
     return render(request, 'jugadores/categorias.html', {'categorias': categorias})
 
 
+def _jugadores_de_equipo(equipo):
+    """Plantilla de un equipo. Si su temporada ya se cerró, es la que quedó guardada en el histórico
+    (más cualquier jugador con estadísticas en ese equipo)."""
+    if equipo.campeonato.cerrado:
+        return Jugador.objects.filter(
+            Q(plantillas__equipo=equipo) | Q(estadisticas_juego__equipo=equipo)
+        ).distinct().order_by('nombre')
+    return equipo.jugadores.all().order_by('nombre')
+
+
 def categoria_detalle(request, categoria_id):
     categoria = get_object_or_404(Categoria, pk=categoria_id)
 
@@ -86,6 +96,11 @@ def categoria_detalle(request, categoria_id):
         .annotate(total_jugadores=Count('jugadores'))
         .order_by('club__nombre', 'escuadra')
     )
+    if temporada_vista:
+        equipos = list(equipos)
+        for e in equipos:
+            e.total_jugadores = _jugadores_de_equipo(e).count()
+
     posiciones = (
         Posicion.objects
         .filter(equipo__campeonato__categoria=categoria).filter(filtro_pos)
@@ -103,9 +118,9 @@ def equipo_detalle(request, equipo_id):
         Equipo.objects.select_related('club', 'campeonato', 'campeonato__categoria', 'campeonato__liga'),
         pk=equipo_id,
     )
-    jugadores = equipo.jugadores.all().order_by('nombre')
+    jugadores = _jugadores_de_equipo(equipo)
     return render(request, 'jugadores/equipo_detalle.html', {
-        'equipo': equipo, 'jugadores': jugadores,
+        'equipo': equipo, 'jugadores': jugadores, 'historico': equipo.campeonato.cerrado,
     })
 
 

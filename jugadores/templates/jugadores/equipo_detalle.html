@@ -70,6 +70,7 @@
   <div class="wrap">
     <h1>{{ equipo }}</h1>
     <p>{{ equipo.campeonato.categoria.nombre }} · {{ equipo.campeonato.temporada }} · {{ equipo.campeonato.liga.nombre }}</p>
+    {% if historico %}<p style="font-size:12.5px;">Temporada cerrada: esta es la plantilla que tuvo el equipo. Los jugadores que siguen activos ya están en el equipo de la temporada actual.</p>{% endif %}
   </div>
 </section>
 
