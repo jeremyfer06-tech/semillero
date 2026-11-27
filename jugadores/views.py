@@ -1,11 +1,14 @@
 import unicodedata
 
-from django.db.models import Count, Sum
+from django.db.models import Count, Q, Sum
 from django.http import HttpResponse as _HttpResponseRobots
 from django.shortcuts import get_object_or_404, render
 
-from .estadisticas import calcular_bateo, calcular_defensa, calcular_ops_plus, calcular_pitcheo
-from .models import Categoria, Club, Equipo, EstadisticaJuego, Jugador, Liga, Posicion
+from .estadisticas import (
+    calcular_bateo, calcular_defensa, calcular_ops_plus, calcular_pitcheo,
+    distribucion_zonas, equivalente_mlb_lanzamiento, equivalente_mlb_salida,
+)
+from .models import Campeonato, Categoria, Club, Equipo, EstadisticaJuego, Jugador, Liga, Posicion, Video
 
 
 def robots_txt(request):
@@ -34,7 +37,8 @@ CAMPOS_BATEO = ['turnos', 'hits', 'dobles', 'triples', 'jonrones', 'carreras_ano
                 'impulsadas', 'bases_robadas', 'ponches', 'base_por_bolas']
 CAMPOS_DEFENSA = ['putouts', 'asistencias', 'errores']
 CAMPOS_PITCHEO = ['outs_lanzados', 'carreras_permitidas', 'hits_permitidos',
-                   'base_por_bolas_permitidas', 'ponches_pitcheo']
+                   'base_por_bolas_permitidas', 'ponches_pitcheo',
+                   'strikes_lanzados', 'bolas_lanzadas']
 
 
 def _agregar(queryset, campos):
@@ -44,7 +48,7 @@ def _agregar(queryset, campos):
 def inicio(request):
     context = {
         'total_jugadores': Jugador.objects.count(),
-        'total_equipos': Equipo.objects.count(),
+        'total_equipos': Equipo.objects.filter(campeonato__cerrado=False).count(),
         'total_clubes': Club.objects.count(),
         'total_categorias': Categoria.objects.count(),
     }
@@ -53,29 +57,44 @@ def inicio(request):
 
 def categorias_lista(request):
     categorias = Categoria.objects.annotate(
-        total_equipos=Count('campeonatos__equipos', distinct=True),
-        total_jugadores=Count('campeonatos__equipos__jugadores', distinct=True),
+        total_equipos=Count('campeonatos__equipos', distinct=True, filter=Q(campeonatos__cerrado=False)),
+        total_jugadores=Count('campeonatos__equipos__jugadores', distinct=True, filter=Q(campeonatos__cerrado=False)),
     ).order_by('orden')
     return render(request, 'jugadores/categorias.html', {'categorias': categorias})
 
 
 def categoria_detalle(request, categoria_id):
     categoria = get_object_or_404(Categoria, pk=categoria_id)
+
+    # Por defecto se muestra la temporada abierta; ?temporada=2025-2026 muestra una cerrada (histórico).
+    temporadas_anteriores = sorted(set(
+        Campeonato.objects.filter(categoria=categoria, cerrado=True).values_list('temporada', flat=True)
+    ), reverse=True)
+    temporada_vista = request.GET.get('temporada', '')
+    if temporada_vista in temporadas_anteriores:
+        filtro_camp = Q(campeonato__temporada=temporada_vista, campeonato__cerrado=True)
+        filtro_pos = Q(equipo__campeonato__temporada=temporada_vista, equipo__campeonato__cerrado=True)
+    else:
+        temporada_vista = ''
+        filtro_camp = Q(campeonato__cerrado=False)
+        filtro_pos = Q(equipo__campeonato__cerrado=False)
+
     equipos = (
         Equipo.objects
-        .filter(campeonato__categoria=categoria)
+        .filter(campeonato__categoria=categoria).filter(filtro_camp)
         .select_related('club', 'campeonato', 'campeonato__liga')
         .annotate(total_jugadores=Count('jugadores'))
         .order_by('club__nombre', 'escuadra')
     )
     posiciones = (
         Posicion.objects
-        .filter(equipo__campeonato__categoria=categoria)
+        .filter(equipo__campeonato__categoria=categoria).filter(filtro_pos)
         .select_related('equipo', 'equipo__club')
         .order_by('fase', '-puntos', '-carreras_favor')
     )
     return render(request, 'jugadores/categoria_detalle.html', {
         'categoria': categoria, 'equipos': equipos, 'posiciones': posiciones,
+        'temporadas_anteriores': temporadas_anteriores, 'temporada_vista': temporada_vista,
     })
 
 
@@ -129,8 +148,8 @@ def buscador_jugadores(request):
             jugadores = list(jugadores_qs)
     else:
         categorias_browse = Categoria.objects.annotate(
-            total_equipos=Count('campeonatos__equipos', distinct=True),
-            total_jugadores=Count('campeonatos__equipos__jugadores', distinct=True),
+            total_equipos=Count('campeonatos__equipos', distinct=True, filter=Q(campeonatos__cerrado=False)),
+            total_jugadores=Count('campeonatos__equipos__jugadores', distinct=True, filter=Q(campeonatos__cerrado=False)),
         ).order_by('orden')
 
     panel_url_name = None
@@ -215,8 +234,70 @@ def ficha_jugador(request, jugador_id):
     for logro in jugador.logros.all():
         logros_por_temporada.setdefault(logro.temporada, []).append(logro)
 
+    # --- Historial por temporada (una fila por campeonato en el que jugó) ---
+    historial_temporadas = []
+    camp_ids = set(todos_los_juegos.order_by().values_list('equipo__campeonato_id', flat=True))
+    for camp in (Campeonato.objects.filter(id__in=camp_ids)
+                 .select_related('categoria').order_by('-temporada', 'categoria__orden')):
+        qs = todos_los_juegos.filter(equipo__campeonato_id=camp.id)
+        primero = qs.first()
+        historial_temporadas.append({
+            'temporada': camp.temporada,
+            'categoria': camp.categoria.nombre,
+            'equipo': primero.equipo if primero else None,
+            'actual': camp.id == jugador.equipo.campeonato_id,
+            'juegos': qs.count(),
+            'bateo': calcular_bateo(_agregar(qs, CAMPOS_BATEO)),
+            'pitcheo': calcular_pitcheo(_agregar(qs, CAMPOS_PITCHEO)),
+        })
+
+    # --- Hacia dónde batea y velocidades registradas en sus videos ---
+    categoria_actual = jugador.equipo.campeonato.categoria
+    videos_metricas = list(jugador.videos.select_related('juego__equipo__campeonato__categoria'))
+
+    def _distancia_monticulo(v):
+        cat = v.juego.equipo.campeonato.categoria if v.juego_id else categoria_actual
+        return cat.distancia_lanzador_pies
+
+    zonas = [v.zona_bateo for v in videos_metricas if v.zona_bateo]
+    zonas_bateo = distribucion_zonas(zonas, Video.ZONA_BATEO_CHOICES) if zonas else None
+
+    salidas, lanzamientos = [], []
+    for v in videos_metricas:
+        dist = _distancia_monticulo(v)
+        if v.velocidad_salida_mph:
+            salidas.append({
+                'mph': float(v.velocidad_salida_mph),
+                'eq': equivalente_mlb_salida(v.velocidad_salida_mph, v.velocidad_lanzamiento_mph, dist),
+            })
+        if v.tipo_toma == 'lanzamiento' and v.velocidad_lanzamiento_mph:
+            lanzamientos.append({
+                'mph': float(v.velocidad_lanzamiento_mph),
+                'eq': equivalente_mlb_lanzamiento(v.velocidad_lanzamiento_mph, dist),
+            })
+    velocidades = None
+    if salidas or lanzamientos:
+        velocidades = {}
+        if salidas:
+            mejor = max(salidas, key=lambda s: s['mph'])
+            velocidades.update({
+                'salida_max': mejor['mph'], 'salida_max_eq': mejor['eq'],
+                'salida_prom': round(sum(s['mph'] for s in salidas) / len(salidas), 1),
+                'salidas_total': len(salidas),
+            })
+        if lanzamientos:
+            mejor = max(lanzamientos, key=lambda s: s['mph'])
+            velocidades.update({
+                'lanz_max': mejor['mph'], 'lanz_max_eq': mejor['eq'],
+                'lanz_total': len(lanzamientos),
+            })
+
     context = {
         'jugador': jugador,
+        'historial_temporadas': historial_temporadas,
+        'zonas_bateo': zonas_bateo,
+        'total_zonas': len(zonas),
+        'velocidades': velocidades,
         'bateo_temporada': bateo_temporada,
         'bateo_vida': bateo_vida,
         'ops_plus_temporada': ops_plus_temporada,
@@ -239,7 +320,10 @@ def detalle_juego(request, jugador_id, juego_id):
         pk=jugador_id,
     )
     juego = get_object_or_404(
-        EstadisticaJuego.objects.select_related('partido', 'partido__equipo_local', 'partido__equipo_visitante', 'equipo'),
+        EstadisticaJuego.objects.select_related(
+            'partido', 'partido__equipo_local', 'partido__equipo_visitante',
+            'equipo', 'equipo__campeonato', 'equipo__campeonato__categoria',
+        ),
         pk=juego_id, jugador=jugador,
     )
 
@@ -247,7 +331,7 @@ def detalle_juego(request, jugador_id, juego_id):
     # (no necesariamente el más reciente — puede ser cualquier juego del historial).
     juegos_hasta_este = (
         jugador.estadisticas_juego
-        .filter(equipo__campeonato_id=jugador.equipo.campeonato_id)
+        .filter(equipo__campeonato_id=juego.equipo.campeonato_id)
         .order_by('partido__fecha', 'id')
     )
     acumulado = {c: 0 for c in CAMPOS_BATEO}
@@ -261,13 +345,25 @@ def detalle_juego(request, jugador_id, juego_id):
     pitcheo_juego = calcular_pitcheo({c: getattr(juego, c) for c in CAMPOS_PITCHEO}) if juego.lanzo else None
     defensa_juego = calcular_defensa({c: getattr(juego, c) for c in CAMPOS_DEFENSA})
 
+    distancia = juego.equipo.campeonato.categoria.distancia_lanzador_pies
+    videos = list(juego.videos.all())
+    for v in videos:
+        v.eq_lanzamiento = (
+            equivalente_mlb_lanzamiento(v.velocidad_lanzamiento_mph, distancia)
+            if v.tipo_toma == 'lanzamiento' else None
+        )
+        v.eq_salida = (
+            equivalente_mlb_salida(v.velocidad_salida_mph, v.velocidad_lanzamiento_mph, distancia)
+            if v.tipo_toma == 'bateo' else None
+        )
+
     context = {
         'jugador': jugador,
         'juego': juego,
         'acumulado': acumulado_stats,
         'pitcheo_juego': pitcheo_juego,
         'defensa_juego': defensa_juego,
-        'videos': juego.videos.all(),
+        'videos': videos,
     }
     return render(request, 'jugadores/detalle_juego.html', context)
 
@@ -371,7 +467,7 @@ def panel_dashboard(request):
 
     equipos = (
         Equipo.objects
-        .filter(club=perfil.club)
+        .filter(club=perfil.club, campeonato__cerrado=False)
         .select_related('campeonato', 'campeonato__categoria')
         .prefetch_related('jugadores')
         .annotate(total_jugadores=Count('jugadores'))
@@ -404,7 +500,45 @@ def panel_equipo_form(request, equipo_id=None):
 
     return render(request, 'jugadores/panel_equipo_form.html', {
         'form': form, 'club': perfil.club, 'editando': instancia is not None,
+        'equipo': instancia,
     })
+
+
+@login_required(login_url='panel_login')
+def panel_equipo_eliminar(request, equipo_id):
+    perfil = _perfil_club_admin(request.user)
+    if perfil is None:
+        messages.error(request, 'Tu usuario no tiene un perfil de administrador de club asignado.')
+        return redirect('panel_login')
+
+    equipo = get_object_or_404(Equipo, pk=equipo_id, club=perfil.club)
+    if request.method != 'POST':
+        return redirect('panel_equipo_editar', equipo_id=equipo.id)
+
+    # Solo se puede borrar un equipo vacío: así nunca se pierden jugadores, partidos ni estadísticas.
+    jugadores = equipo.jugadores.count()
+    partidos = Partido.objects.filter(Q(equipo_local=equipo) | Q(equipo_visitante=equipo)).count()
+    estadisticas = EstadisticaJuego.objects.filter(equipo=equipo).count()
+    if jugadores or partidos or estadisticas:
+        partes = []
+        if jugadores:
+            partes.append(f'{jugadores} jugador(es)')
+        if partidos:
+            partes.append(f'{partidos} partido(s)')
+        if estadisticas and not partidos:
+            partes.append(f'{estadisticas} registro(s) de estadísticas')
+        messages.error(
+            request,
+            'No se puede eliminar este equipo porque tiene ' + ' y '.join(partes) + '. '
+            'Pasa a los jugadores a otro equipo desde su ficha (Editar) y, si hay partidos, '
+            'pídele al administrador de liga que los quite. Luego vuelve a intentarlo.',
+        )
+        return redirect('panel_equipo_editar', equipo_id=equipo.id)
+
+    nombre = str(equipo)
+    equipo.delete()
+    messages.success(request, f'Equipo "{nombre}" eliminado.')
+    return redirect('panel_dashboard')
 
 
 @login_required(login_url='panel_login')
@@ -562,8 +696,9 @@ def debug_conexion(request):
 # ============================================================
 # Panel del administrador de liga
 # ============================================================
-from .forms import EstadisticaJuegoForm, PartidoForm, PosicionForm
+from .forms import CampeonatoForm, EstadisticaJuegoForm, PartidoForm, PosicionForm
 from .models import Partido, Posicion
+from .temporadas import cerrar_temporada, completar_categorias, siguiente_temporada
 
 
 @login_required(login_url='panel_login')
@@ -582,6 +717,112 @@ def panel_liga_dashboard(request):
         ).order_by('-fecha')[:5],
     }
     return render(request, 'jugadores/panel_liga_dashboard.html', context)
+
+
+@login_required(login_url='panel_login')
+def panel_liga_temporadas(request):
+    perfil = _perfil_admin_liga(request.user)
+    if perfil is None:
+        messages.error(request, 'Tu usuario no tiene permiso de administrador de liga.')
+        return redirect('panel_login')
+
+    campeonatos = (
+        Campeonato.objects
+        .select_related('categoria', 'liga')
+        .annotate(total_equipos=Count('equipos', distinct=True))
+        .order_by('-temporada', 'categoria__orden')
+    )
+    agrupados = {}
+    for camp in campeonatos:
+        agrupados.setdefault(camp.temporada, []).append(camp)
+
+    temporadas = []
+    for temporada, camps in agrupados.items():
+        presentes = {camp.categoria_id for camp in camps}
+        abierta = any(not camp.cerrado for camp in camps)
+        temporadas.append({
+            'temporada': temporada,
+            'campeonatos': camps,
+            'abierta': abierta,
+            'siguiente': siguiente_temporada(temporada),
+            'faltan': Categoria.objects.exclude(id__in=presentes).count() if abierta else 0,
+            'total_equipos': sum(camp.total_equipos for camp in camps),
+        })
+
+    return render(request, 'jugadores/panel_liga_temporadas.html', {
+        'temporadas': temporadas, 'form': CampeonatoForm(),
+    })
+
+
+@login_required(login_url='panel_login')
+def panel_liga_campeonato_crear(request):
+    perfil = _perfil_admin_liga(request.user)
+    if perfil is None:
+        messages.error(request, 'Tu usuario no tiene permiso de administrador de liga.')
+        return redirect('panel_login')
+    if request.method != 'POST':
+        return redirect('panel_liga_temporadas')
+
+    form = CampeonatoForm(request.POST)
+    if form.is_valid():
+        datos = form.cleaned_data
+        existe = Campeonato.objects.filter(
+            liga=datos['liga'], categoria=datos['categoria'], temporada=datos['temporada'].strip(),
+        ).exists()
+        if existe:
+            messages.error(request, 'Ya existe un campeonato de esa categoría en esa temporada.')
+        else:
+            camp = form.save(commit=False)
+            camp.temporada = camp.temporada.strip()
+            camp.save()
+            messages.success(request, 'Campeonato creado. Ya se pueden crear equipos en esa categoría.')
+    else:
+        messages.error(request, 'Revisa los datos del campeonato: faltan campos o son inválidos.')
+    return redirect('panel_liga_temporadas')
+
+
+@login_required(login_url='panel_login')
+def panel_liga_campeonatos_completar(request):
+    perfil = _perfil_admin_liga(request.user)
+    if perfil is None:
+        messages.error(request, 'Tu usuario no tiene permiso de administrador de liga.')
+        return redirect('panel_login')
+    if request.method == 'POST':
+        creados = completar_categorias(request.POST.get('temporada', ''))
+        if creados:
+            messages.success(request, f'Se crearon {creados} campeonato(s) para las categorías que faltaban.')
+        else:
+            messages.info(request, 'Todas las categorías ya tenían campeonato en esa temporada.')
+    return redirect('panel_liga_temporadas')
+
+
+@login_required(login_url='panel_login')
+def panel_liga_temporada_cerrar(request):
+    perfil = _perfil_admin_liga(request.user)
+    if perfil is None:
+        messages.error(request, 'Tu usuario no tiene permiso de administrador de liga.')
+        return redirect('panel_login')
+    if request.method != 'POST':
+        return redirect('panel_liga_temporadas')
+
+    temporada = request.POST.get('temporada', '').strip()
+    nueva = request.POST.get('nueva_temporada', '').strip()
+    pasar = request.POST.get('pasar_equipos') == 'on'
+
+    if not nueva or nueva == temporada:
+        messages.error(request, 'Escribe el nombre de la nueva temporada (distinto al de la que se cierra).')
+    elif Campeonato.objects.filter(temporada=nueva, cerrado=True).exists():
+        messages.error(request, f'La temporada {nueva} ya está cerrada; elige otro nombre para la nueva.')
+    elif not Campeonato.objects.filter(temporada=temporada, cerrado=False).exists():
+        messages.error(request, 'Esa temporada no tiene campeonatos abiertos para cerrar.')
+    else:
+        r = cerrar_temporada(temporada, nueva, pasar_equipos=pasar)
+        texto = (f'Temporada {temporada} cerrada ({r["campeonatos_cerrados"]} campeonato(s) quedaron como histórico). '
+                 f'Temporada {nueva} lista: {r["campeonatos_nuevos"]} campeonato(s) nuevo(s)')
+        if pasar:
+            texto += f', {r["equipos_nuevos"]} equipo(s) copiado(s) y {r["jugadores_movidos"]} jugador(es) pasados al equipo nuevo'
+        messages.success(request, texto + '.')
+    return redirect('panel_liga_temporadas')
 
 
 @login_required(login_url='panel_login')

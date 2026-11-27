@@ -24,6 +24,11 @@ class Categoria(models.Model):
         "Rango de edad de referencia", max_length=40, blank=True,
         help_text="Ej: 6-7 años. Solo referencial, la categoría real la define el campeonato.",
     )
+    distancia_lanzador_pies = models.DecimalField(
+        "Distancia lanzador–home (pies)", max_digits=4, decimal_places=1,
+        null=True, blank=True,
+        help_text="Ej: 46 (Pequeñas Ligas) o 60.5 (Grandes Ligas). Se usa para calcular el equivalente MLB de las velocidades.",
+    )
 
     class Meta:
         verbose_name = "Categoría"
@@ -39,6 +44,11 @@ class Campeonato(models.Model):
     categoria = models.ForeignKey(Categoria, on_delete=models.CASCADE, related_name="campeonatos")
     nombre = models.CharField(max_length=200)
     temporada = models.CharField(max_length=20, help_text="Ej: 2025-2026")
+    cerrado = models.BooleanField(
+        default=False,
+        help_text="Un campeonato cerrado queda como histórico: ya no admite equipos ni partidos nuevos.",
+    )
+    fecha_cierre = models.DateField(null=True, blank=True)
 
     class Meta:
         verbose_name = "Campeonato"
@@ -192,6 +202,26 @@ class Video(models.Model):
     archivo = models.FileField(upload_to="videos/%Y/%m/", blank=True, null=True)
     visibilidad = models.CharField(max_length=20, choices=VISIBILIDAD_CHOICES, default="equipo")
 
+    ZONA_BATEO_CHOICES = [
+        ("izq", "Jardín izquierdo"),
+        ("izq_cen", "Izquierda-centro"),
+        ("cen", "Jardín central"),
+        ("der_cen", "Centro-derecha"),
+        ("der", "Jardín derecho"),
+    ]
+    zona_bateo = models.CharField(
+        "Hacia dónde fue la pelota", max_length=10, choices=ZONA_BATEO_CHOICES, blank=True,
+        help_text="Solo para tomas de bateo: zona del campo hacia donde se bateó.",
+    )
+    velocidad_salida_mph = models.DecimalField(
+        "Velocidad de salida del batazo (mph)", max_digits=4, decimal_places=1, null=True, blank=True,
+        help_text="Solo para tomas de bateo, si se midió con radar.",
+    )
+    velocidad_lanzamiento_mph = models.DecimalField(
+        "Velocidad del lanzamiento (mph)", max_digits=4, decimal_places=1, null=True, blank=True,
+        help_text="En tomas de lanzamiento: la velocidad del pitcher. En bateo: la del lanzamiento que recibió.",
+    )
+
     class Meta:
         verbose_name = "Video"
         verbose_name_plural = "Videos"
@@ -257,6 +287,12 @@ class EstadisticaJuego(models.Model):
     hits_permitidos = models.PositiveIntegerField(default=0)
     base_por_bolas_permitidas = models.PositiveIntegerField(default=0)
     ponches_pitcheo = models.PositiveIntegerField(default=0)
+    strikes_lanzados = models.PositiveIntegerField(
+        "Strikes lanzados", default=0, help_text="Total de lanzamientos que fueron strike en este juego.",
+    )
+    bolas_lanzadas = models.PositiveIntegerField(
+        "Bolas lanzadas", default=0, help_text="Total de lanzamientos que fueron bola en este juego.",
+    )
 
     class Meta:
         verbose_name = "Estadística de juego"

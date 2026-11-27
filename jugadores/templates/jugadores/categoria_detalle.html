@@ -83,6 +83,12 @@
 <section class="hero">
   <div class="wrap">
     <h1>{{ categoria.nombre }}</h1>
+    {% if temporadas_anteriores %}
+    <p style="margin:12px 0 0;font-size:13px;">Temporada:
+      <a href="{% url 'categoria_detalle' categoria.id %}" style="margin-right:10px;{% if not temporada_vista %}font-weight:700;{% endif %}">Actual</a>
+      {% for t in temporadas_anteriores %}<a href="?temporada={{ t }}" style="margin-right:10px;{% if t == temporada_vista %}font-weight:700;{% endif %}">{{ t }}</a>{% endfor %}
+    </p>
+    {% endif %}
     <p>Toca un equipo para ver su plantilla completa.</p>
   </div>
 </section>

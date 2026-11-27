@@ -51,6 +51,19 @@
   .stat-box .n{font-family:'IBM Plex Mono',monospace;font-weight:600;font-size:19px;color:var(--maroon);}
   .stat-box .l{color:var(--muted);font-size:10px;margin-top:4px;text-transform:uppercase;letter-spacing:.03em;}
   .stat-box.grass .n{color:var(--grass);}
+  .stats-grid.cols7{grid-template-columns:repeat(7,1fr);}
+  @media(max-width:620px){.stats-grid.cols7{grid-template-columns:repeat(4,1fr);}}
+  .zona-row{display:grid;grid-template-columns:150px 1fr 48px;align-items:center;gap:10px;margin-bottom:9px;font-size:13px;}
+  .zona-bar{height:10px;background:var(--grass-50);border-radius:6px;overflow:hidden;}
+  .zona-bar span{display:block;height:100%;background:var(--grass);border-radius:6px;}
+  .zona-pct{font-family:'IBM Plex Mono',monospace;font-size:12.5px;text-align:right;}
+  .vel-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);}
+  .vel-nota{color:var(--muted);font-size:12px;margin:12px 0 0;line-height:1.5;}
+  .hist-table{width:100%;border-collapse:collapse;font-size:13px;}
+  .hist-table th{text-align:left;color:var(--muted);font-weight:500;font-size:11.5px;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap;}
+  .hist-table td{padding:10px;border-bottom:1px solid var(--line);white-space:nowrap;}
+  .hist-table tr.actual td{background:var(--grass-50);}
+  .tag-actual{background:var(--grass);color:#fff;border-radius:10px;padding:1px 7px;font-size:10.5px;margin-left:4px;}
 
   .empty-note{color:var(--muted);font-size:13.5px;padding:14px 0;}
 
@@ -176,6 +189,39 @@
   </div>
 </section>
 
+{% if zonas_bateo %}
+<section class="section">
+  <div class="wrap">
+    <h2>Hacia dónde batea</h2>
+    <p class="sub">Porcentaje de batazos por zona del campo, según {{ total_zonas }} toma{{ total_zonas|pluralize }} de bateo registrada{{ total_zonas|pluralize }} en video.</p>
+    {% for z in zonas_bateo %}
+    <div class="zona-row"><div>{{ z.nombre }}</div><div class="zona-bar"><span style="width:{{ z.pct }}%;"></span></div><div class="zona-pct">{{ z.pct }}%</div></div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if velocidades %}
+<section class="section">
+  <div class="wrap">
+    <h2>Velocidades</h2>
+    <p class="sub">Medidas con radar o cronómetro y registradas en sus videos.</p>
+    <div class="vel-grid">
+      {% if velocidades.salida_max %}
+      <div class="stat-box"><div class="n">{{ velocidades.salida_max }}</div><div class="l">Salida del batazo máx. (mph)</div></div>
+      <div class="stat-box"><div class="n">{{ velocidades.salida_prom }}</div><div class="l">Salida prom. (mph) · {{ velocidades.salidas_total }} batazo{{ velocidades.salidas_total|pluralize }}</div></div>
+      {% if velocidades.salida_max_eq %}<div class="stat-box grass"><div class="n">{{ velocidades.salida_max_eq }}</div><div class="l">Batazo equivalente MLB* (mph)</div></div>{% endif %}
+      {% endif %}
+      {% if velocidades.lanz_max %}
+      <div class="stat-box"><div class="n">{{ velocidades.lanz_max }}</div><div class="l">Lanzamiento máx. (mph)</div></div>
+      {% if velocidades.lanz_max_eq %}<div class="stat-box grass"><div class="n">{{ velocidades.lanz_max_eq }}</div><div class="l">Lanzamiento equivalente MLB (mph)</div></div>{% endif %}
+      {% endif %}
+    </div>
+    <p class="vel-nota">Equivalente MLB del lanzamiento: la velocidad ajustada a la distancia del montículo de Grandes Ligas (60,5 pies), como se muestra en las transmisiones de las Pequeñas Ligas. *El equivalente del batazo es un estimado con el mismo swing ante ese lanzamiento; no es una medición.</p>
+  </div>
+</section>
+{% endif %}
+
 <section class="section">
   <div class="wrap">
     <h2>Defensa</h2>
@@ -203,12 +249,14 @@
     <div class="stat-block">
       <div class="label">Esta temporada</div>
       {% if pitcheo_temporada %}
-      <div class="stats-grid" style="grid-template-columns:repeat(5,1fr);">
+      <div class="stats-grid cols7">
         <div class="stat-box"><div class="n">{{ pitcheo_temporada.entradas_display }}</div><div class="l">IP</div></div>
         <div class="stat-box grass"><div class="n">{{ pitcheo_temporada.era|stringformat:".2f" }}</div><div class="l">ERA</div></div>
         <div class="stat-box grass"><div class="n">{{ pitcheo_temporada.whip|stringformat:".2f" }}</div><div class="l">WHIP</div></div>
         <div class="stat-box"><div class="n">{{ pitcheo_temporada.ponches }}</div><div class="l">K</div></div>
         <div class="stat-box"><div class="n">{{ pitcheo_temporada.base_por_bolas }}</div><div class="l">BB</div></div>
+        <div class="stat-box"><div class="n">{% if pitcheo_temporada.lanzamientos %}{{ pitcheo_temporada.lanzamientos }}{% else %}—{% endif %}</div><div class="l">Lanz.</div></div>
+        <div class="stat-box grass"><div class="n">{% if pitcheo_temporada.pct_strikes is not None %}{{ pitcheo_temporada.pct_strikes }}%{% else %}—{% endif %}</div><div class="l">% strikes</div></div>
       </div>
       {% else %}
         <div class="empty-note">No lanzó esta temporada (pero sí en otra, por eso aparece esta sección).</div>
@@ -216,13 +264,44 @@
     </div>
     <div class="stat-block">
       <div class="label">De por vida</div>
-      <div class="stats-grid" style="grid-template-columns:repeat(5,1fr);">
+      <div class="stats-grid cols7">
         <div class="stat-box"><div class="n">{{ pitcheo_vida.entradas_display }}</div><div class="l">IP</div></div>
         <div class="stat-box grass"><div class="n">{{ pitcheo_vida.era|stringformat:".2f" }}</div><div class="l">ERA</div></div>
         <div class="stat-box grass"><div class="n">{{ pitcheo_vida.whip|stringformat:".2f" }}</div><div class="l">WHIP</div></div>
         <div class="stat-box"><div class="n">{{ pitcheo_vida.ponches }}</div><div class="l">K</div></div>
         <div class="stat-box"><div class="n">{{ pitcheo_vida.base_por_bolas }}</div><div class="l">BB</div></div>
+        <div class="stat-box"><div class="n">{% if pitcheo_vida.lanzamientos %}{{ pitcheo_vida.lanzamientos }}{% else %}—{% endif %}</div><div class="l">Lanz.</div></div>
+        <div class="stat-box grass"><div class="n">{% if pitcheo_vida.pct_strikes is not None %}{{ pitcheo_vida.pct_strikes }}%{% else %}—{% endif %}</div><div class="l">% strikes</div></div>
       </div>
+    </div>
+  </div>
+</section>
+{% endif %}
+
+{% if historial_temporadas %}
+<section class="section">
+  <div class="wrap">
+    <h2>Historial por temporada</h2>
+    <p class="sub">Cada temporada cerrada queda guardada aquí con sus estadísticas.</p>
+    <div style="overflow-x:auto;">
+      <table class="hist-table">
+        <thead><tr><th>Temporada</th><th>Categoría</th><th>Equipo</th><th>JJ</th><th>AVG</th><th>OPS</th><th>HR</th><th>IP</th><th>ERA</th></tr></thead>
+        <tbody>
+          {% for h in historial_temporadas %}
+          <tr{% if h.actual %} class="actual"{% endif %}>
+            <td>{{ h.temporada }}{% if h.actual %}<span class="tag-actual">actual</span>{% endif %}</td>
+            <td>{{ h.categoria }}</td>
+            <td>{{ h.equipo }}</td>
+            <td>{{ h.juegos }}</td>
+            <td>{{ h.bateo.avg|stringformat:".3f" }}</td>
+            <td>{{ h.bateo.ops|stringformat:".3f" }}</td>
+            <td>{{ h.bateo.jonrones }}</td>
+            <td>{% if h.pitcheo %}{{ h.pitcheo.entradas_display }}{% else %}—{% endif %}</td>
+            <td>{% if h.pitcheo %}{{ h.pitcheo.era|stringformat:".2f" }}{% else %}—{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
     </div>
   </div>
 </section>

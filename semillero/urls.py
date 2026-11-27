@@ -25,8 +25,9 @@ from jugadores.sitemaps import sitemaps
 from jugadores.views import (
     buscador_jugadores, categoria_detalle, categorias_lista,
     debug_conexion, detalle_juego, equipo_detalle, ficha_jugador, inicio,
-    panel_dashboard, panel_equipo_form, panel_jugador_consentimiento_pdf, panel_jugador_form, panel_login, panel_logout,
-    panel_liga_calendario, panel_liga_dashboard, panel_liga_equipos,
+    panel_dashboard, panel_equipo_eliminar, panel_equipo_form, panel_jugador_consentimiento_pdf, panel_jugador_form, panel_login, panel_logout,
+    panel_liga_calendario, panel_liga_campeonato_crear, panel_liga_campeonatos_completar,
+    panel_liga_dashboard, panel_liga_equipos, panel_liga_temporada_cerrar, panel_liga_temporadas,
     panel_liga_partido_detalle, panel_liga_partido_eliminar, panel_liga_posicion_eliminar, panel_liga_stats_form,
     panel_video_eliminar, panel_video_form, panel_videos, robots_txt,
 )
@@ -53,6 +54,7 @@ urlpatterns = [
     path('panel/', panel_dashboard, name='panel_dashboard'),
     path('panel/equipo/nuevo/', panel_equipo_form, name='panel_equipo_nuevo'),
     path('panel/equipo/<int:equipo_id>/editar/', panel_equipo_form, name='panel_equipo_editar'),
+    path('panel/equipo/<int:equipo_id>/eliminar/', panel_equipo_eliminar, name='panel_equipo_eliminar'),
     path('panel/jugador/nuevo/', panel_jugador_form, name='panel_jugador_nuevo'),
     path('panel/jugador/<int:jugador_id>/editar/', panel_jugador_form, name='panel_jugador_editar'),
     path('panel/jugador/<int:jugador_id>/consentimiento/', panel_jugador_consentimiento_pdf, name='panel_jugador_consentimiento_pdf'),
@@ -65,6 +67,10 @@ urlpatterns = [
     # Panel del administrador de liga
     path('panel/liga/', panel_liga_dashboard, name='panel_liga_dashboard'),
     path('panel/liga/calendario/', panel_liga_calendario, name='panel_liga_calendario'),
+    path('panel/liga/temporadas/', panel_liga_temporadas, name='panel_liga_temporadas'),
+    path('panel/liga/temporadas/campeonato/nuevo/', panel_liga_campeonato_crear, name='panel_liga_campeonato_crear'),
+    path('panel/liga/temporadas/completar/', panel_liga_campeonatos_completar, name='panel_liga_campeonatos_completar'),
+    path('panel/liga/temporadas/cerrar/', panel_liga_temporada_cerrar, name='panel_liga_temporada_cerrar'),
     path('panel/liga/partido/<int:partido_id>/', panel_liga_partido_detalle, name='panel_liga_partido_detalle'),
     path('panel/liga/partido/<int:partido_id>/eliminar/', panel_liga_partido_eliminar, name='panel_liga_partido_eliminar'),
     path('panel/liga/partido/<int:partido_id>/jugador/<int:jugador_id>/', panel_liga_stats_form, name='panel_liga_stats_form'),

@@ -119,6 +119,7 @@
         <span class="line-chip pitch">{{ pitcheo_juego.hits }} H (P)</span>
         <span class="line-chip pitch">{{ pitcheo_juego.ponches }} K (P)</span>
         <span class="line-chip pitch">{{ pitcheo_juego.base_por_bolas }} BB (P)</span>
+        {% if pitcheo_juego.lanzamientos %}<span class="line-chip pitch">{{ pitcheo_juego.strikes }} strikes / {{ pitcheo_juego.bolas }} bolas ({{ pitcheo_juego.pct_strikes }}% strikes)</span>{% endif %}
       {% endif %}
     </div>
   </div>
@@ -152,6 +153,9 @@
               <div class="caption">
                 <h3>{{ v.get_tipo_toma_display }}</h3>
                 <p>{{ jugador.nombre }} · {{ juego.fecha|date:"d/m/Y" }} vs {{ juego.rival }}</p>
+                {% if v.zona_bateo %}<p>Hacia: {{ v.get_zona_bateo_display }}</p>{% endif %}
+                {% if v.velocidad_salida_mph %}<p>Salida del batazo: {{ v.velocidad_salida_mph }} mph{% if v.eq_salida %} · equivalente MLB* ≈ {{ v.eq_salida }} mph{% endif %}</p>{% endif %}
+                {% if v.velocidad_lanzamiento_mph %}<p>{% if v.tipo_toma == "lanzamiento" %}Lanzamiento{% else %}Lanzamiento recibido{% endif %}: {{ v.velocidad_lanzamiento_mph }} mph{% if v.eq_lanzamiento %} · equivalente MLB ≈ {{ v.eq_lanzamiento }} mph{% endif %}</p>{% endif %}
               </div>
             </div>
           {% else %}

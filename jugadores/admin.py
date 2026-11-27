@@ -35,13 +35,13 @@ class LigaAdmin(admin.ModelAdmin):
 
 @admin.register(Categoria)
 class CategoriaAdmin(admin.ModelAdmin):
-    list_display = ("nombre", "rango_edad_ref")
+    list_display = ("nombre", "rango_edad_ref", "distancia_lanzador_pies")
 
 
 @admin.register(Campeonato)
 class CampeonatoAdmin(admin.ModelAdmin):
-    list_display = ("nombre", "liga", "categoria", "temporada")
-    list_filter = ("liga", "categoria", "temporada")
+    list_display = ("nombre", "liga", "categoria", "temporada", "cerrado")
+    list_filter = ("liga", "categoria", "temporada", "cerrado")
 
 
 @admin.register(Club)

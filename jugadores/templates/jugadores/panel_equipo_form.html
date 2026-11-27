@@ -28,6 +28,12 @@
   .errorlist{list-style:none;padding:0;margin:4px 0 0;color:var(--maroon);font-size:12.5px;}
   .help{color:var(--muted);font-size:11.5px;margin-top:4px;}
   button{margin-top:26px;width:100%;background:var(--maroon);color:#fff;border:none;border-radius:9px;padding:12px;font-size:14.5px;font-weight:600;cursor:pointer;}
+  .msg{background:var(--grass-50, #E9F3EC);color:var(--grass, #1B7A43);padding:12px 16px;border-radius:8px;font-size:13.5px;margin-bottom:20px;}
+  .msg.error{background:var(--maroon-50);color:var(--maroon);}
+  .zona-peligro{margin-top:22px;padding-top:18px;border-top:1px solid var(--line);}
+  .zona-peligro p{color:var(--muted);font-size:12.5px;margin:0 0 10px;}
+  .btn-eliminar{margin-top:0;background:none;border:1px solid var(--maroon);color:var(--maroon);}
+  .btn-eliminar:hover{background:var(--maroon-50);}
 </style>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'><rect x='20' y='20' width='80' height='80' rx='10' fill='none' stroke='%231B7A43' stroke-width='9' transform='rotate(45 60 60)'/><path d='M60 78 L60 54' stroke='%231B7A43' stroke-width='7' fill='none' stroke-linecap='round'/><path d='M60 62 C50 58 46 48 50 40 C58 44 62 54 60 62 Z' fill='%23F5B700'/><path d='M60 58 C70 52 74 42 70 34 C62 40 57 50 60 58 Z' fill='%23D94E1F'/><circle cx='60' cy='78' r='6' fill='%231B7A43'/></svg>">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -55,6 +61,9 @@
 </header>
 
 <div class="wrap">
+  {% if messages %}
+    {% for m in messages %}<div class="msg {% if m.tags %}{{ m.tags }}{% endif %}">{{ m }}</div>{% endfor %}
+  {% endif %}
   <h1>{% if editando %}Editar equipo{% else %}Nuevo equipo{% endif %}</h1>
   <div class="card">
     <form method="post">
@@ -67,6 +76,15 @@
       {% endfor %}
       <button type="submit">Guardar</button>
     </form>
+    {% if editando %}
+      <div class="zona-peligro">
+        <p>¿Creaste este equipo por error? Solo se puede eliminar si no tiene jugadores ni partidos.</p>
+        <form method="post" action="{% url 'panel_equipo_eliminar' equipo.id %}" onsubmit="return confirm('¿Eliminar este equipo? Esta acción no se puede deshacer.');">
+          {% csrf_token %}
+          <button type="submit" class="btn-eliminar">Eliminar equipo</button>
+        </form>
+      </div>
+    {% endif %}
   </div>
 </div>
 
